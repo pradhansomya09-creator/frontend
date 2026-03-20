@@ -13,6 +13,11 @@ const getPosFromLatLon = (lat, lon, radius) => {
   return new THREE.Vector3(x, y, z);
 };
 
+// Reusable color interpolation helper
+const lerpColor = (startHex, endHex, factor) => {
+  return new THREE.Color().lerpColors(new THREE.Color(startHex), new THREE.Color(endHex), factor);
+};
+
 // ---------------------------------------------------------
 // Bright Glowing Stars + Nebula Background
 // ---------------------------------------------------------
@@ -96,7 +101,7 @@ const ForestCluster = ({ lat, lon, radius, density = 6 }) => {
 // ---------------------------------------------------------
 // Bio Particles
 // ---------------------------------------------------------
-const BioParticles = () => {
+const BioParticles = ({ energyFactor }) => {
   const pointsRef = useRef();
   
   useFrame(({ clock }) => {
@@ -122,7 +127,7 @@ const BioParticles = () => {
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" count={positions.length / 3} array={positions} itemSize={3} />
       </bufferGeometry>
-      <pointsMaterial size={0.03} color="#4ade80" transparent opacity={0.6} blending={THREE.AdditiveBlending} depthWrite={false} />
+      <pointsMaterial size={0.03} color="#4ade80" transparent opacity={0.6 * energyFactor} blending={THREE.AdditiveBlending} depthWrite={false} />
     </points>
   );
 };
@@ -294,7 +299,7 @@ const EcoZone = ({ lat, lon, radius, type = "wind", name, stats, speed=0.1 }) =>
 // ---------------------------------------------------------
 // Earth Model
 // ---------------------------------------------------------
-const EarthModel = ({ timeMode }) => {
+const EarthModel = ({ currentYear, energy, carbon }) => {
   const earthRef = useRef();
   const cloudsRef = useRef();
 
@@ -305,14 +310,14 @@ const EarthModel = ({ timeMode }) => {
     'https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/planets/earth_clouds_1024.png'
   ]);
 
-  // Smooth cinematic auto-rotation internally
   useFrame(() => {
     if (earthRef.current) earthRef.current.rotation.y += 0.0005; 
     if (cloudsRef.current) cloudsRef.current.rotation.y += 0.0007; 
   });
 
-  const isFuture = timeMode === 'future';
-  const isPast = timeMode === 'past';
+  // Calculate interpolation factors (0 to 1)
+  const carbonFactor = Math.max(0, Math.min(1, (carbon - 335) / 75)); // Higher factor = more carbon
+  const energyFactor = Math.max(0, Math.min(1, (energy - 20) / 70));  // Higher factor = more green energy
 
   return (
     <group ref={earthRef} rotation={[0.3, -0.5, 0]}>
@@ -322,12 +327,12 @@ const EarthModel = ({ timeMode }) => {
           map={colorMap}
           normalMap={normalMap}
           roughnessMap={specularMap}
-          roughness={isPast ? 0.8 : 0.6}
+          roughness={0.5 + carbonFactor * 0.4} 
           metalness={0.1}
-          emissive={isFuture ? new THREE.Color('#10b981') : new THREE.Color('#000000')}
+          emissive={new THREE.Color('#10b981')}
           emissiveMap={colorMap}
-          emissiveIntensity={isFuture ? 0.2 : (isPast ? -0.2 : 0)} 
-          color={isPast ? "#a8a29e" : "#ffffff"} 
+          emissiveIntensity={energyFactor * 0.4} 
+          color={lerpColor('#ffffff', '#a8a29e', carbonFactor)}
         />
       </Sphere>
 
@@ -336,57 +341,55 @@ const EarthModel = ({ timeMode }) => {
         <meshStandardMaterial
           map={cloudsMap}
           transparent={true}
-          opacity={isPast ? 0.9 : 0.5} 
+          opacity={0.5 + carbonFactor * 0.4 - energyFactor * 0.2} 
           blending={THREE.NormalBlending}
           depthWrite={false}
-          color={isPast ? "#64748b" : (isFuture ? "#e0f2fe" : "#ffffff")} 
+          color={lerpColor('#e0f2fe', '#64748b', carbonFactor)} 
         />
       </Sphere>
 
-      {/* 3. Blue Atmospheric Rim Glow */}
+      {/* 3. Blue/Red Atmospheric Rim Glow */}
       <Sphere args={[2.65, 64, 64]}>
         <meshBasicMaterial
-          color={isPast ? "#ef4444" : "#0ea5e9"} 
+          color={lerpColor('#0ea5e9', '#ef4444', carbonFactor)} 
           transparent={true}
-          opacity={isPast ? 0.08 : 0.2}
+          opacity={0.15 + carbonFactor * 0.15}
           side={THREE.BackSide}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
         />
       </Sphere>
 
-      {!isPast && (
+      {/* Dynamic Evolution of Eco Features Based on Timeline Progress */}
+      {energy > 25 && <BioParticles energyFactor={energyFactor} />}
+      
+      {/* First wave of modern green energy */}
+      {energy > 30 && (
         <>
-          <BioParticles />
-          
-          {/* VISIBLE + CLEAN WINDMILLS */}
-          <EcoZone lat={52.5} lon={5.5} radius={2.5} type="wind" name="North Sea Fleet" stats="Output: 2,500 MW" speed={0.15} />
-          <EcoZone lat={40.7} lon={-74} radius={2.5} type="wind" name="Empire Wind" stats="Output: 816 MW" speed={0.12} />
-          <EcoZone lat={35.0} lon={139} radius={2.5} type="wind" name="Tokyo Bay Array" stats="Output: 1,200 MW" speed={0.2} />
-          <EcoZone lat={-33.8} lon={151} radius={2.5} type="wind" name="Sydney Offshore" stats="Output: 900 MW" speed={0.18} />
-          
-          {/* SOLAR PANELS */}
+          <EcoZone lat={52.5} lon={5.5} radius={2.5} type="wind" name="North Sea Fleet" stats="Output: 2,500 MW" speed={0.05 + energyFactor * 0.2} />
           <EcoZone lat={30.0} lon={-100} radius={2.5} type="solar" name="Texas Solar Array" stats="Yield: 95% Efficiency" />
-          <EcoZone lat={25.0} lon={45} radius={2.5} type="solar" name="Sahara Solar Hub" stats="Yield: 99% Efficiency" />
-
-          {/* HUBS */}
-          <EcoZone lat={48.8} lon={2.3} radius={2.5} type="hub" name="Paris Green Hub" stats="Carbon Negative" />
-          <EcoZone lat={1.3} lon={103.8} radius={2.5} type="hub" name="Singapore Eco Base" stats="100% Renewable" />
-
-          {/* EDGY STYLIZED FOREST CLUSTERS */}
-          {/* Carefully curated density for aesthetic impact, avoiding noise */}
-          <ForestCluster lat={-3.4} lon={-62} radius={2.5} density={8} />    {/* Amazon Core */}
-          <ForestCluster lat={-1.0} lon={20} radius={2.5} density={6} />     {/* Congo Range */}
-          <ForestCluster lat={15.0} lon={100} radius={2.5} density={5} />    {/* SE Asia Reserve */}
-          <ForestCluster lat={45.0} lon={-120} radius={2.5} density={4} />   {/* Pacific NW */}
+          <ForestCluster lat={-3.4} lon={-62} radius={2.5} density={8} />
+          <ForestCluster lat={15.0} lon={100} radius={2.5} density={5} /> 
         </>
       )}
 
-      {isFuture && (
+      {/* Second wave (Post 2024 equivalent) */}
+      {energy > 65 && (
         <>
+          <EcoZone lat={40.7} lon={-74} radius={2.5} type="wind" name="Empire Wind" stats="Output: 816 MW" speed={0.1 + energyFactor * 0.2} />
+          <EcoZone lat={35.0} lon={139} radius={2.5} type="wind" name="Tokyo Bay Array" stats="Output: 1,200 MW" speed={0.15 + energyFactor * 0.1} />
+          <EcoZone lat={48.8} lon={2.3} radius={2.5} type="hub" name="Paris Green Hub" stats="Carbon Negative" />
+          <ForestCluster lat={-1.0} lon={20} radius={2.5} density={6} />
+        </>
+      )}
+
+      {/* Future wave */}
+      {energy > 80 && (
+        <>
+          <EcoZone lat={1.3} lon={103.8} radius={2.5} type="hub" name="Singapore Eco Base" stats="100% Renewable" />
+          <EcoZone lat={25.0} lon={45} radius={2.5} type="solar" name="Sahara Solar Hub" stats="Yield: 99% Efficiency" />
           <EcoZone lat={-10} lon={-50} radius={2.5} type="hub" name="Amazon Eco Hub" stats="Nature Synced" />
-          <EcoZone lat={60} lon={100} radius={2.5} type="wind" name="Siberian Wind Fleet" stats="Output: 4,000 MW" speed={0.25} />
-          <ForestCluster lat={30} lon={0} radius={2.5} density={5} />        {/* Sahara Re-greening */}
+          <ForestCluster lat={30} lon={0} radius={2.5} density={8} />  
         </>
       )}
       
@@ -400,22 +403,41 @@ const EarthModel = ({ timeMode }) => {
   );
 };
 
-export default function Earth3D({ timeMode = 'present' }) {
+export default function Earth3D({ currentYear = 2024, energy = 72, carbon = 410 }) {
+  const carbonFactor = Math.max(0, Math.min(1, (carbon - 335) / 75));
+  const energyFactor = Math.max(0, Math.min(1, (energy - 20) / 70));
+
   return (
     <div style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0, zIndex: 0, cursor: 'grab' }}>
       <Canvas camera={{ position: [0, 0, 10], fov: 45 }}>
         
         <CosmicBackground />
 
-        {/* Dynamic environmental lighting */}
-        <ambientLight intensity={timeMode === 'past' ? 0.2 : 0.15} color={timeMode === 'past' ? '#ef4444' : '#ffffff'} />
+        {/* Dynamic environmental lighting directly interpolating with carbon & energy scales */}
+        <ambientLight 
+          intensity={0.15 + energyFactor * 0.15} 
+          color={lerpColor('#ef4444', '#ffffff', 1 - carbonFactor)} 
+        />
         
-        {/* Extreme cinematic directional sun-lighting for striking day/night contrasts */}
-        <directionalLight position={[12, 3, 5]} intensity={timeMode === 'past' ? 1.5 : 4.0} color="#ffffff" castShadow />
+        {/* Extreme cinematic directional sun-lighting */}
+        <directionalLight 
+          position={[12, 3, 5]} 
+          intensity={1.5 + energyFactor * 2.5} 
+          color="#ffffff" 
+          castShadow 
+        />
         
-        {/* Glowing atmospheric rim lighting mimicking high-tech eco aura */}
-        <pointLight position={[-10, 5, -5]} intensity={timeMode === 'past' ? 0.5 : 2} color={timeMode === 'past' ? '#f97316' : '#22c55e'} />
-        <pointLight position={[-10, -5, -5]} intensity={timeMode === 'past' ? 0.5 : 2} color={timeMode === 'past' ? '#f97316' : '#0ea5e9'} />
+        {/* Responsive Atmospheric Ring Lighting */}
+        <pointLight 
+          position={[-10, 5, -5]} 
+          intensity={0.5 + carbonFactor + energyFactor} 
+          color={lerpColor('#22c55e', '#ef4444', carbonFactor)} 
+        />
+        <pointLight 
+          position={[-10, -5, -5]} 
+          intensity={0.5 + carbonFactor} 
+          color={lerpColor('#0ea5e9', '#f97316', carbonFactor)} 
+        />
         
         <Suspense fallback={
           <Html center>
@@ -423,10 +445,9 @@ export default function Earth3D({ timeMode = 'present' }) {
                Initializing Cinematic Planet System...</div>
           </Html>
         }>
-          <EarthModel timeMode={timeMode} />
+          <EarthModel currentYear={currentYear} energy={energy} carbon={carbon} />
         </Suspense>
         
-        {/* Adds automatic smooth spinning in the control loop if the user stops dragging */}
         <OrbitControls 
           enableZoom={true} minDistance={4} maxDistance={15} enablePan={false} 
           rotateSpeed={0.8} autoRotate={true} autoRotateSpeed={0.5} enableDamping={true} dampingFactor={0.05}
